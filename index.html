@@ -925,6 +925,11 @@
           <p class="r1-sub">รถที่ติ๊กลง Line แล้ว ใกล้ครบหรือครบ 1 เดือนแล้วแต่ยังไม่ติดจองหรือขาย (นับจาก "วันที่ลง Line") — ปรับราคาแล้วแก้วันที่ลง Line เป็นวันที่ใหม่เพื่อเริ่มนับใหม่</p>
           <div id="r4LineWatchList"></div>
         </section>
+        <section class="r1-section" id="r6PlateSec">
+          <h3>ทะเบียนสลับออก / สงวน — ต้องติดตามคืนทะเบียน <span class="r1-count" id="r6PlateCount">0</span></h3>
+          <p class="r1-sub">รถที่เลือก "สลับออก" หรือ "สงวน" ในข้อมูลทะเบียน (เจ้าของเก่าอาจขอทะเบียนคืน) — นับวันจากวันที่ในช่อง (พิมพ์วว/ดด/ปปปป แก้ได้) ถ้ายังไม่ใส่ใช้วันที่รถเข้า · กด "เสร็จแล้ว" เมื่อจัดการทะเบียนเรียบร้อย</p>
+          <div id="r6PlateList"></div>
+        </section>
         <section class="r1-section">
           <h3>อื่น ๆ <span class="r1-count" id="r1NoteCount">0</span></h3>
           <p class="r1-sub">โน้ตเพิ่มเติม ผูกรหัสรถหรือไม่ผูกก็ได้</p>
@@ -4358,6 +4363,8 @@ async function saveCarDrawer() {
     if (used[d.key_slot]) { showToast('รหัสกุญแจ ' + d.key_slot + ' ถูกใช้โดยรถ ' + used[d.key_slot] + ' อยู่แล้ว', true); return; }
   }
   if (d.vat_status !== 'มี') d.vat_amount = null;   // ไม่มี VAT: ล้างยอด
+  { const od = carDetails[code];   // เปลี่ยนเป็นสลับออก/สงวน → เริ่มนับวันนี้ (ถ้ามีคอลัมน์ใหม่แล้ว)
+    if (od && 'plate_option_date' in od && (d.plate_option === 'สลับออก' || d.plate_option === 'สงวน') && od.plate_option !== d.plate_option) { d.plate_option_date = r1TodayStr(); d.plate_option_done = false; } }
   if (!d.list_line) d.list_line_date = null;
   else if (!d.list_line_date && !(carDetails[code] || {}).list_line) d.list_line_date = r1TodayStr();   // เพิ่งติ๊ก Line ครั้งแรก = ใช้วันนี้
   if (d.book_status !== 'ปิดไฟแนนซ์') { d.deposit_amount = null; d.deposit_paid_date = null; d.deposit_status = null; d.deposit_returned_date = null; d.deposit_returned_amount = null; }   // ซื้อสด/ฝากขาย: ไม่มีเงินมัดจำเล่ม
@@ -4512,6 +4519,9 @@ function renderRegistry() {
       document.getElementById('r4LineWatchList').innerHTML = W.html;
     }
   }
+  { const P = r6PlateHtml();
+    const pc = document.getElementById('r6PlateCount'), pl = document.getElementById('r6PlateList');
+    if (pc && pl) { pc.textContent = P.items.length; pc.classList.toggle('warn', P.items.length > 0); pl.innerHTML = P.html; } }
   r4OrderRegistry();
 
   // โน้ต
@@ -4708,6 +4718,57 @@ function r4LineNoDateItems() {
   return out;
 }
 function r4OpenStockSec(code) { openCarDrawer(code, 'stock'); }
+/* ทะเบียนสลับออก / สงวน: เตือนจนกว่าจะกด "เสร็จแล้ว" · นับวันจาก plate_option_date (พิมพ์ได้) ไม่มีใช้วันที่รถเข้า */
+function r6PlateItems() {
+  const out = [];
+  Object.values(carDetails).forEach(d => {
+    if (d.plate_option !== 'สลับออก' && d.plate_option !== 'สงวน') return;
+    if (d.plate_option_done || r1IsPayout(d.code)) return;
+    const from = d.plate_option_date || d.received_date || null;
+    const days = from ? r1DaysSince(from) : null;
+    out.push({ code: d.code, d, from, own: !!d.plate_option_date, days });
+  });
+  out.sort((a, b) => (b.days == null ? -1 : b.days) - (a.days == null ? -1 : a.days) || a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' }));
+  return out;
+}
+function r6PlateHtml() {
+  const items = r6PlateItems();
+  const html = items.length ? items.map(x => `
+    <div class="r1-row" style="border-left:3px solid #C97F00;">
+      <div class="main">${r5Tag(x.code)}
+        <div style="margin-top:4px;"><span class="badge" style="background:#C97F0018; color:#C97F00;"><span class="dot"></span>${escapeHtml(x.d.plate_option)}</span>
+          <b style="margin-left:6px;">${x.days != null ? 'ผ่านมา ' + x.days + ' วัน' : 'ยังไม่มีวันที่'}</b>
+          <span class="muted"> ${x.from ? '(นับจาก ' + r1FmtDmy(x.from) + (x.own ? '' : ' = วันที่รถเข้า') + ')' : ''}</span></div>
+        <div style="margin-top:4px; white-space:pre-wrap;">${x.d.plate_note ? '<span class="muted">โน้ตทะเบียน:</span> ' + escapeHtml(x.d.plate_note) : '<span class="muted">ยังไม่มีโน้ตทะเบียน</span>'}</div>
+      </div>
+      <div class="meta">
+        <span class="muted" style="font-size:12px;">วันที่เริ่มนับ</span>
+        ${r4DateCombo(null, x.d.plate_option_date || '', { small: true, attrs: ' data-code="' + escapeHtml(x.code) + '" onchange="r6SetPlateDate(this.dataset.code, this.value)"' })}
+        ${r5Btn('เปิด/แก้โน้ตทะเบียน', 'r6OpenPlate', x.code)}
+        ${r5Btn('เสร็จแล้ว', 'r6PlateDone', x.code, 'btn-primary')}
+      </div>
+    </div>`).join('') : '<div class="muted">ไม่มีรถที่ต้องติดตามทะเบียน</div>';
+  return { items, html };
+}
+function r6OpenPlate(code) { openCarDrawer(code, 'plate'); }
+async function r6PlatePatch(code, patch, okMsg) {
+  try {
+    const { error } = await sb.from('car_details').update(Object.assign({}, patch, { updated_at: Date.now() })).eq('code', code);
+    if (error) throw error;
+    if (carDetails[code]) Object.assign(carDetails[code], patch);
+    showToast(okMsg);
+    reloadCarDetails();
+  } catch (e) { showToast('บันทึกไม่สำเร็จ (ต้องรัน round9_setup.sql ก่อน): ' + e.message, true); reloadCarDetails(); }
+}
+function r6SetPlateDate(code, val) {
+  if (!String(val || '').trim()) return r6PlatePatch(code, { plate_option_date: null }, 'ล้างวันที่เริ่มนับแล้ว (กลับไปนับจากวันที่รถเข้า)');
+  const p = r1ParseDmy(val);
+  if (!p.ok) { showToast('รูปแบบวันที่ไม่ถูกต้อง — พิมพ์เป็น วว/ดด/ปปปป เช่น 31/12/2026', true); reloadCarDetails(); return; }
+  return r6PlatePatch(code, { plate_option_date: p.iso }, 'บันทึกวันที่เริ่มนับทะเบียน ' + code + ' แล้ว');
+}
+function r6PlateDone(code) {
+  r2Confirm('จัดการทะเบียนเรียบร้อยแล้ว?', 'รถ ' + code + ' จะหายจากรายการติดตามทะเบียนสลับออก/สงวน', 'เสร็จแล้ว', () => r6PlatePatch(code, { plate_option_done: true }, 'รถ ' + code + ' — ทะเบียนเรียบร้อยแล้ว'));
+}
 /* ลำดับส่วนในหน้างานทะเบียน (ฝ่ายทะเบียน): ลงขายยังไม่ครบ + ลง Line ใกล้ครบ ก่อนโน้ต */
 function r4OrderRegistry() {
   const q = id => { const el = document.getElementById(id); return el && el.closest ? el.closest('section') : null; };
@@ -4715,6 +4776,8 @@ function r4OrderRegistry() {
   if (!lst || !notes) return;
   notes.before(lst);
   if (watch) lst.after(watch);
+  const plateSec = document.getElementById('r6PlateSec');
+  if (plateSec) (watch || lst).after(plateSec);
 }
 async function r4SetLineDate(code, val) {
   const p = r1ParseDmy(val);
