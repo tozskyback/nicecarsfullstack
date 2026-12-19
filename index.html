@@ -1418,6 +1418,7 @@
     </div>
     <div class="drawer-body" id="carDrawerBody"></div>
     <div class="drawer-foot">
+      <button class="btn btn-danger-ghost hidden" id="delCarBtn" title="ลบรถคันนี้ออกจากระบบทั้งหมด (แอดมินเท่านั้น)" onclick="r6AskDeleteCarAll()">ลบรถ</button>
       <button class="btn btn-primary" style="flex:1;" id="saveCarBtn" onclick="saveCarDrawer()">บันทึก</button>
       <button class="btn btn-ghost" onclick="closeCarDrawer()">ปิด</button>
     </div>
@@ -2610,13 +2611,27 @@ async function addCarFromTab() {
   } catch (e) { showToast('บันทึกไม่สำเร็จ: ' + e.message, true); }
 }
 
-function askDeleteCar(code) {
-  openConfirm('ลบรหัสรถนี้?', 'เคสเดิมที่เคยอ้างอิงรหัสนี้จะยังแสดงข้อมูลเดิมอยู่ แต่จะไม่สามารถเลือกรหัสนี้ในเคสใหม่ได้อีก', async () => {
+function askDeleteCar(code) { r6AskDeleteCarAll(code); }
+/* ลบรถออกจากระบบทั้งหมด: รหัสรถ + ข้อมูลรถเข้า/สต็อก + ราคาซื้อ + บัญชีต่อคัน + โน้ตทะเบียนของรหัสนั้น
+   (เคสลูกค้าไม่ถูกลบ · ถ้ามีใบจอง/ใบส่งมอบของรถคันนี้ จะไม่ให้ลบ เพราะเป็นข้อมูลบัญชี) */
+function r6AskDeleteCarAll(code) {
+  if (!isAdmin()) return;
+  code = code || r1EditingCode;
+  if (!code) return;
+  const nDel = Object.values(r2Deliveries || {}).filter(d => d && d.car_code === code).length;
+  const nBook = Object.values(r2Bookings || {}).filter(d => d && d.car_code === code).length;
+  if (nDel || nBook) { showToast('รถ ' + code + ' มีใบจอง/ใบส่งมอบอ้างอิงอยู่ — ลบไม่ได้ (เป็นข้อมูลบัญชี)', true); return; }
+  const nCase = (cases || []).filter(c => c.carCode === code).length;
+  r1Confirm('ลบรถ ' + code + ' ออกจากระบบ?', 'จะลบรหัสรถนี้พร้อมข้อมูลรถเข้า/สต็อก ราคาซื้อ บัญชีต่อคัน และโน้ตทะเบียนที่ผูกกับรหัสนี้ ออกจากสรุปรถซื้อเข้า สต็อก และรหัสกุญแจ' + (nCase ? ' · เคสลูกค้า ' + nCase + ' เคสที่เคยอ้างอิงรหัสนี้จะไม่ถูกลบ' : '') + ' · ลบแล้วกู้คืนไม่ได้', 'ลบรถ', async () => {
     try {
-      const { error } = await sb.from('cars').delete().eq('code', code);
-      if (error) throw error;
-      showToast('ลบรหัสรถแล้ว');
-      reloadCars();
+      const steps = [['car_details', 'code'], ['car_private', 'car_code'], ['car_ledger', 'code'], ['registry_notes', 'car_code'], ['cars', 'code']];
+      for (const [t, col] of steps) {
+        const { error } = await sb.from(t).delete().eq(col, code);
+        if (error) throw new Error(t + ': ' + error.message);
+      }
+      showToast('ลบรถ ' + code + ' ออกจากระบบแล้ว');
+      if (r1EditingCode === code) closeCarDrawer();
+      reloadCars(); reloadCarDetails(); reloadCarPrivate(); reloadR2Ledger(); reloadRegistryNotes();
     } catch (e) { showToast('ลบไม่สำเร็จ: ' + e.message, true); }
   });
 }
@@ -4305,6 +4320,7 @@ function openCarDrawer(code, section) {
   document.getElementById('carDrawerTitle').textContent = code ? (code + (r1Title(code) ? ' · ' + r1Title(code) : '')) : 'รถเข้าใหม่';
   r1RenderForm(code);
   document.getElementById('saveCarBtn').classList.toggle('hidden', !canEditStock());
+  document.getElementById('delCarBtn').classList.toggle('hidden', !(isAdmin() && code));
   document.getElementById('carOverlay').classList.add('open');
   if (section) setTimeout(() => { const el = document.getElementById('r1sec_' + section); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
 }
